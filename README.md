@@ -189,7 +189,15 @@ rules:
 
 ```sh
 runway anomalies --source devin --file consumption.json [--as-of DATE] \
-  [--lookback 28] [--threshold 3.5]
+  [--lookback 28] [--threshold 3.5] [--suppressions suppressions.yaml] [--top 5]
+
+# Mixed sources in one run
+runway anomalies --input devin:consumption.json --input cosmos:traces.json \
+  [--suppressions suppressions.yaml]
+
+# Run alongside budget checks (standard or --policy)
+runway check --source devin --file consumption.json --budget 100 \
+  --period-start 2026-11-01 --period-end 2026-11-30 --anomalies
 ```
 
 Budget thresholds catch a runaway agent only after the spend has added up.
@@ -198,18 +206,62 @@ with the same day type, weekday or weekend, over the previous `--lookback`
 days. It uses a median/MAD robust z-score, so the result is deterministic
 and easy to explain. Days missing from the window count as zero.
 
-The JSON report includes `baseline_days`, `median`, `mad`, `value`, `score`,
-`status`, and `reason_code`:
+Detection runs on the total series and across dimensions present in official
+records: `source` (for mixed inputs), `user`, `project`, `model` (including
+OTel `gen_ai.request.model` / `gen_ai.response.model`), and `session`. Each
+finding and top contributor includes `baseline_median`, `observed`, `delta`,
+`delta_share_percent`, and the `record_ids` (OTel `traceId`, `spanId`, or
+record/session IDs) behind the spike.
 
-| Status | Reason code | Exit code |
-| --- | --- | --- |
-| `ok` | empty | `0` |
-| `anomaly` | `BURN_RATE_SPIKE` | `4` |
-| `insufficient_baseline` | `INSUFFICIENT_BASELINE` | `0` |
+The versioned JSON report (`version: 1`) exposes `status`, `severity`
+(`none`, `info`, `medium`, `high`), `reason_code`, `active_anomalies`,
+`suppressed_anomalies`, `anomalies`, `contributors`, and
+`expired_suppressions`:
+
+| Status | Reason code | Severity | Exit code |
+| --- | --- | --- | --- |
+| `ok` | empty | `none` | `0` |
+| `anomaly` | `BURN_RATE_SPIKE` | `medium` / `high` | `4` |
+| `anomaly` | `NEW_HIGH_VOLUME_ACTOR` | `medium` / `high` | `4` |
+| `anomaly` | `MODEL_MIX_SHIFT` | `medium` / `high` | `4` |
+| `anomaly` | `SESSION_COUNT_SURGE` | `medium` / `high` | `4` |
+| `suppressed` | `SUPPRESSED` | `info` | `0` |
+| `insufficient_baseline` | `INSUFFICIENT_BASELINE` | `info` | `0` |
 
 The baseline is insufficient when the input does not cover the full lookback
 window, so the command reports that instead of guessing. Exit code `4` is
-kept separate from the budget exit codes so callers can branch on it.
+kept separate from the budget exit codes (`1` warning, `2` stop) so callers
+can branch on anomalies independently.
+
+### Suppressions
+
+Planned migrations and load tests can be allow-listed in a YAML or JSON file
+validated against `schemas/suppressions.schema.json`:
+
+```yaml
+suppression_version: 1
+suppressions:
+  - id: planned-loadtest
+    reason: Scheduled load test window
+    start_date: 2026-11-01
+    end_date: 2026-11-10
+    expires_at: 2026-11-15
+    source: cosmos
+    dimension: project
+    value: loadtest-*
+```
+
+Rules whose `expires_at` is earlier than `--as-of` are ignored and surfaced in
+`expired_suppressions` instead of silently hiding future spikes.
+
+### Performance
+
+Anomaly aggregation runs in a single linear pass (`O(N)` in record count) over
+the lookback window, followed by `O(D * L log L)` median/MAD scoring over the
+distinct active dimension values `D` and lookback days `L` (default `28`).
+For ~1,000,000 OTLP trace spans (~250–400 MB JSON), parsing and aggregation
+stay linear in span count and complete in a few seconds on a standard
+workstation without external services.
 
 ## Sessions
 

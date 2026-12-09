@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dewan-ahmed/runway/schemas/suppressions.schema.json",
+  "title": "Runway Anomaly Suppressions",
+  "type": "object",
+  "required": ["suppression_version", "suppressions"],
+  "additionalProperties": false,
+  "properties": {
+    "suppression_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "suppressions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "start_date", "end_date", "expires_at"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "expires_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "source": {
+            "type": "string",
+            "enum": ["devin", "factory", "cosmos", "mixed"]
+          },
+          "dimension": {
+            "type": "string",
+            "enum": ["total", "source", "user", "project", "model", "session"]
+          },
+          "value": {
+            "type": "string",
+            "description": "Exact value or trailing-* wildcard pattern."
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "BURN_RATE_SPIKE",
+              "NEW_HIGH_VOLUME_ACTOR",
+              "MODEL_MIX_SHIFT",
+              "SESSION_COUNT_SURGE"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
