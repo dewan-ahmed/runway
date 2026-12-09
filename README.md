@@ -69,6 +69,68 @@ The command emits one JSON document with:
 Thresholds apply to forecast utilization, so a rapidly growing workload can
 be stopped before the current balance is exhausted.
 
+## FinOps FOCUS export
+
+`runway export` normalizes local usage exports and applies a user-supplied,
+versioned rate card (`schemas/rate-card.schema.json`) to emit FinOps FOCUS 1.0
+CSV plus a JSON provenance manifest (`<out>.manifest.json`). Runway never
+hardcodes or fetches vendor pricing.
+
+```sh
+runway export --format focus \
+  --source cosmos \
+  --file traces.json \
+  --rate-card rate-card.yaml \
+  --out usage.csv
+```
+
+Example `rate-card.yaml`:
+
+```yaml
+rate_card_version: 1
+billing_currency: USD
+rates:
+  - source: devin
+    unit: ACU
+    effective_start: "2026-11-01"
+    effective_end: "2026-11-30"
+    unit_price: 2.50
+    effective_unit_price: 2.00
+    pricing_category: Committed
+  - source: cosmos
+    unit: credits
+    effective_start: "2026-11-01"
+    effective_end: "2026-11-30"
+    unit_price: 0.50
+```
+
+- Overlapping effective dates and gaps between consecutive rate windows for
+  the same `(source, unit, model)` key are rejected as validation errors.
+- Records with no matching rate keep their native `ConsumedQuantity` and
+  `ConsumedUnit`, leave `BilledCost` and `EffectiveCost` empty (never `0`),
+  add `"runway.unrated": "true"` to `Tags`, and increment `unrated_records` in
+  the manifest.
+- The sidecar manifest records `runway_version`, `focus_version`,
+  `rate_card_version`, and SHA-256 hashes of the input, rate card, and output
+  CSV.
+
+### Source-to-FOCUS mapping
+
+| FOCUS column | Devin | Factory | Cosmos OTLP |
+| --- | --- | --- | --- |
+| `BillingCurrency` | Rate card `billing_currency` | Rate card `billing_currency` | Rate card `billing_currency` |
+| `BilledCost` | `acus * unit_price` | `billable_tokens * unit_price` | measure `* unit_price` |
+| `EffectiveCost` | `acus * effective_unit_price` | `billable_tokens * effective_unit_price` | measure `* effective_unit_price` |
+| `ChargePeriodStart` | `date` UTC `00:00:00Z` | `date` UTC `00:00:00Z` | `startTimeUnixNano` UTC day |
+| `ChargePeriodEnd` | Next UTC day `00:00:00Z` | Next UTC day `00:00:00Z` | Next UTC day `00:00:00Z` |
+| `ConsumedQuantity` | `acus` | `billable_tokens` | `cosmos.credits` or `cosmos.cost_usd` |
+| `ConsumedUnit` | `ACU` | `credits` | `credits` or `USD` |
+| `ProviderName` | `Devin` | `Factory` | `Cosmos` |
+| `ServiceName` | `Devin` | `Factory Analytics` | `Cosmos` |
+| `ResourceId` | `project_id` / `repository` / `org_id` | `project_id` / `repository` / `org_id` | `session.id` / `service.name` |
+| `SkuId` | `devin-ACU` | `model` or `factory-credits` | `gen_ai.request.model` or `cosmos-<unit>` |
+| `Tags` | Export metadata JSON | Export metadata JSON | Merged resource + span attributes JSON |
+
 ## Anomalies
 
 ```sh

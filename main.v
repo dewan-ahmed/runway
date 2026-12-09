@@ -32,6 +32,22 @@ fn main() {
 		}
 		return
 	}
+	if os.args[1] == 'export' {
+		options := parse_export_options(os.args[2..]) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		manifest, csv_output := execute_focus_export(options) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		if options.out == '-' {
+			print(csv_output)
+		} else {
+			println(json.encode(manifest))
+		}
+		return
+	}
 	if os.args[1] != 'check' {
 		eprintln('runway: unknown command "${os.args[1]}"')
 		exit(3)
@@ -109,6 +125,8 @@ fn print_help() {
 	println('Usage:')
 	println('  runway check --source devin|factory|cosmos --file PATH --budget NUMBER \\')
 	println('    --period-start YYYY-MM-DD --period-end YYYY-MM-DD [options]')
+	println('  runway export --format focus --source devin|factory|cosmos --file PATH \\')
+	println('    --rate-card PATH --out usage.csv [--manifest PATH] [--measure credits|cost]')
 	println('')
 	println('Options:')
 	println('  --as-of YYYY-MM-DD      Forecast from this date (default: latest input date)')

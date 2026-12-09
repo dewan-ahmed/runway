@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dewan-ahmed/runway/schemas/rate-card.schema.json",
+  "title": "Runway Rate Card",
+  "description": "User-supplied versioned rate card mapping native usage units to billing currency.",
+  "type": "object",
+  "required": ["rate_card_version", "billing_currency", "rates"],
+  "additionalProperties": false,
+  "properties": {
+    "rate_card_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version of the rate card file."
+    },
+    "billing_currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 3-letter currency code (for example USD, CAD, EUR)."
+    },
+    "rates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["source", "unit", "effective_start", "effective_end", "unit_price"],
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": ["devin", "factory", "cosmos"]
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model": {
+            "type": "string",
+            "description": "Optional model or SKU qualifier. Omit for a default rate on (source, unit)."
+          },
+          "effective_start": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "effective_end": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "unit_price": {
+            "type": "number",
+            "minimum": 0,
+            "description": "List/billed price per unit in billing_currency."
+          },
+          "effective_unit_price": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Optional discounted or committed-use price per unit. Defaults to unit_price."
+          },
+          "pricing_category": {
+            "type": "string",
+            "enum": ["Standard", "Committed", "Discounted"],
+            "default": "Standard"
+          }
+        }
+      }
+    }
+  }
+}

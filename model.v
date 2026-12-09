@@ -12,6 +12,14 @@ struct Options {
 	measure      string = 'credits'
 }
 
+struct UsageRecord {
+	date       string
+	amount     f64
+	source     string
+	unit       string
+	attributes map[string]string
+}
+
 struct DailyUsage {
 	date   string
 	amount f64
