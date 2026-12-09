@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dewan-ahmed/runway/schemas/policy.schema.json",
+  "title": "Runway Policy",
+  "description": "Versioned policy-as-code schema for hierarchical budget scopes and attribution rules.",
+  "type": "object",
+  "required": ["policy_version", "scopes"],
+  "additionalProperties": false,
+  "properties": {
+    "policy_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version of the policy file."
+    },
+    "unattributed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default_scope": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Leaf scope id to receive records that match no attribution rule."
+        },
+        "warn": {
+          "type": "boolean",
+          "default": false,
+          "description": "Emit a warning status when unattributed usage is greater than zero."
+        }
+      }
+    },
+    "scopes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "budget"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional parent scope id. Must form an acyclic hierarchy."
+          },
+          "period": {
+            "type": "string",
+            "enum": ["monthly", "quarterly", "custom"],
+            "default": "custom"
+          },
+          "period_start": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "period_end": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "budget": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "unit": {
+            "type": "string"
+          },
+          "warn_at": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 80
+          },
+          "stop_at": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 100
+          }
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "scope"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target leaf scope id."
+          },
+          "source": {
+            "type": "string",
+            "enum": ["devin", "factory", "cosmos"]
+          },
+          "match": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Attribute key/value patterns (exact or trailing '*')."
+          }
+        }
+      }
+    }
+  }
+}
