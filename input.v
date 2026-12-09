@@ -19,12 +19,15 @@ struct DevinConsumption {
 struct DevinDay {
 	date            int
 	acus            f64
+	id              string
+	session_id      string
 	org_id          string
 	organization_id string
 	user_id         string
 	project_id      string
 	repository      string
 	repo            string
+	model           string
 }
 
 struct FactoryConsumption {
@@ -35,6 +38,8 @@ struct FactoryConsumption {
 struct FactoryDay {
 	date            string
 	billable_tokens f64
+	id              string
+	session_id      string
 	org_id          string
 	user_id         string
 	user            string
@@ -63,6 +68,8 @@ struct OtlpScopeSpans {
 }
 
 struct OtlpSpan {
+	trace_id             string @[json: traceId]
+	span_id              string @[json: spanId]
 	start_time_unix_nano string @[json: startTimeUnixNano]
 	attributes           []OtlpKeyValue
 }
@@ -79,16 +86,16 @@ struct OtlpAnyValue {
 }
 
 fn load_usage(options Options) !UsageSeries {
-	content := if options.file == '-' {
-		os.get_raw_lines_joined()
-	} else {
-		os.read_file(options.file)!
-	}
-	return match options.source {
+	content := read_input_content(options.file)!
+	return parse_usage_for_source(options.source, content, options.measure)
+}
+
+fn parse_usage_for_source(source string, content string, measure string) !UsageSeries {
+	return match source {
 		'devin' { parse_devin(content)! }
 		'factory' { parse_factory(content)! }
-		'cosmos' { parse_cosmos(content, options.measure)! }
-		else { error('unsupported source "${options.source}"') }
+		'cosmos' { parse_cosmos(content, measure)! }
+		else { error('unsupported source "${source}"') }
 	}
 }
 
@@ -221,6 +228,9 @@ fn parse_devin_records(content string) !([]UsageRecord, string) {
 		set_non_empty(mut attrs, 'project_id', entry.project_id)
 		set_non_empty(mut attrs, 'repository', entry.repository)
 		set_non_empty(mut attrs, 'repository', entry.repo)
+		set_non_empty(mut attrs, 'model', entry.model)
+		set_non_empty(mut attrs, 'session_id', entry.session_id)
+		set_non_empty(mut attrs, 'record_id', entry.id)
 		records << UsageRecord{
 			date:       time.unix(i64(entry.date)).ymmdd()
 			amount:     entry.acus
@@ -252,6 +262,8 @@ fn parse_factory_records(content string) !([]UsageRecord, string) {
 		set_non_empty(mut attrs, 'repository', entry.repository)
 		set_non_empty(mut attrs, 'repository', entry.repo)
 		set_non_empty(mut attrs, 'model', entry.model)
+		set_non_empty(mut attrs, 'session_id', entry.session_id)
+		set_non_empty(mut attrs, 'record_id', entry.id)
 		records << UsageRecord{
 			date:       entry.date
 			amount:     entry.billable_tokens
@@ -308,6 +320,8 @@ fn parse_cosmos_records(content string, measure string) !([]UsageRecord, string)
 				mut amount := 0.0
 				mut found := false
 				mut attrs := res_attrs.clone()
+				set_non_empty(mut attrs, 'trace_id', span.trace_id)
+				set_non_empty(mut attrs, 'span_id', span.span_id)
 				for item in span.attributes {
 					if item.key == attribute {
 						amount += item.value.double_value

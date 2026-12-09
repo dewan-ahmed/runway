@@ -37,15 +37,15 @@ fn main() {
 			eprintln('runway: ${err}')
 			exit(3)
 		}
-		series := load_usage(Options{
-			source:  options.source
-			file:    options.file
-			measure: options.measure
-		}) or {
+		records, source_label, unit_label := load_anomaly_records(options) or {
 			eprintln('runway: ${err}')
 			exit(3)
 		}
-		report := detect_burn_spike(series, options) or {
+		supp := load_suppressions(options.suppressions) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		report := detect_anomalies_from_records(records, source_label, unit_label, options, supp) or {
 			eprintln('runway: ${err}')
 			exit(3)
 		}
@@ -96,11 +96,102 @@ fn main() {
 			eprintln('runway: ${err}')
 			exit(3)
 		}
+		if options.anomalies {
+			supp := load_suppressions(options.suppressions) or {
+				eprintln('runway: ${err}')
+				exit(3)
+			}
+			anom := detect_anomalies_from_records(records, options.source, unit, AnomalyOptions{
+				source:       options.source
+				file:         options.file
+				measure:      options.measure
+				as_of:        options.as_of
+				lookback:     options.lookback
+				threshold:    options.threshold
+				suppressions: options.suppressions
+			}, supp) or {
+				eprintln('runway: ${err}')
+				exit(3)
+			}
+			println(json.encode(PolicyCheckWithAnomaliesReport{
+				policy_report: report
+				anomalies:     anom
+			}))
+			match report.status {
+				'stop' {
+					exit(2)
+				}
+				'warning' {
+					exit(1)
+				}
+				else {
+					if anom.status == 'anomaly' {
+						exit(4)
+					}
+				}
+			}
+
+			return
+		}
 		println(json.encode(report))
 		match report.status {
 			'warning' { exit(1) }
 			'stop' { exit(2) }
 			else {}
+		}
+
+		return
+	}
+	if options.anomalies {
+		content := read_input_content(options.file) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		records, unit := parse_records_for_source(options.source, content, options.measure) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		series := parse_usage_for_source(options.source, content, options.measure) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+
+		result := forecast_usage(series, options) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		supp := load_suppressions(options.suppressions) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		anom := detect_anomalies_from_records(records, options.source, unit, AnomalyOptions{
+			source:       options.source
+			file:         options.file
+			measure:      options.measure
+			as_of:        options.as_of
+			lookback:     options.lookback
+			threshold:    options.threshold
+			suppressions: options.suppressions
+		}, supp) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		println(json.encode(CheckWithAnomaliesReport{
+			forecast:  result
+			anomalies: anom
+		}))
+		match result.status {
+			'stop' {
+				exit(2)
+			}
+			'warning' {
+				exit(1)
+			}
+			else {
+				if anom.status == 'anomaly' {
+					exit(4)
+				}
+			}
 		}
 
 		return
@@ -183,8 +274,17 @@ fn parse_options(args []string) !Options {
 	mut measure := 'credits'
 	mut policy := ''
 	mut scope := ''
+	mut anomalies := false
+	mut lookback := 28
+	mut threshold := 3.5
+	mut suppressions := ''
 	mut index := 0
 	for index < args.len {
+		if args[index] == '--anomalies' {
+			anomalies = true
+			index++
+			continue
+		}
 		if index + 1 >= args.len {
 			return error('${args[index]} requires a value')
 		}
@@ -201,10 +301,21 @@ fn parse_options(args []string) !Options {
 			'--measure' { measure = value }
 			'--policy' { policy = value }
 			'--scope' { scope = value }
+			'--lookback' { lookback = value.int() }
+			'--threshold' { threshold = strconv.atof64(value)! }
+			'--suppressions' { suppressions = value }
 			else { return error('unknown option "${args[index]}"') }
 		}
 
 		index += 2
+	}
+	if anomalies {
+		if lookback < min_baseline_days {
+			return error('--lookback must be at least ${min_baseline_days}')
+		}
+		if threshold <= 0 {
+			return error('--threshold must be greater than zero')
+		}
 	}
 	if policy != '' {
 		if source == '' || file == '' {
@@ -225,6 +336,10 @@ fn parse_options(args []string) !Options {
 		measure:      measure
 		policy:       policy
 		scope:        scope
+		anomalies:    anomalies
+		lookback:     lookback
+		threshold:    threshold
+		suppressions: suppressions
 	}
 }
 
@@ -238,7 +353,8 @@ fn print_help() {
 	println('  runway policy validate --policy PATH')
 	println('  runway export --format focus --source devin|factory|cosmos --file PATH \\')
 	println('    --rate-card PATH --out usage.csv [--manifest PATH] [--measure credits|cost]')
-	println('  runway anomalies --source devin|factory|cosmos --file PATH [--as-of DATE] [--lookback 28] [--threshold 3.5]')
+	println('  runway anomalies --source devin|factory|cosmos --file PATH [--as-of DATE] [--lookback 28] [--threshold 3.5] [--suppressions PATH] [--top 5]')
+	println('  runway anomalies --input SOURCE:PATH [--input SOURCE:PATH ...] [--as-of DATE] [--lookback 28] [--threshold 3.5] [--suppressions PATH]')
 	println('  runway sessions --source cosmos --file PATH [--group-by session.id] [--session-cap N] [--top 10]')
 	println('')
 	println('Options:')
@@ -248,4 +364,6 @@ fn print_help() {
 	println('  --measure credits|cost  Cosmos measure (default: credits)')
 	println('  --policy PATH           Evaluate hierarchical budget scopes from a policy file')
 	println('  --scope ID              Limit policy evaluation to one scope subtree')
+	println('  --anomalies             Include burn-rate anomaly analysis alongside check')
+	println('  --suppressions PATH     YAML/JSON file of time-bounded anomaly suppressions')
 }
