@@ -69,6 +69,60 @@ The command emits one JSON document with:
 Thresholds apply to forecast utilization, so a rapidly growing workload can
 be stopped before the current balance is exhausted.
 
+## Policy-as-code scopes
+
+To evaluate hierarchical budgets (`org > team > project`) with deterministic
+attribution rules, pass a versioned policy file (YAML or JSON, validated
+against `schemas/policy.schema.json`):
+
+```sh
+runway policy validate --policy runway.policy.yaml
+runway check --policy runway.policy.yaml --source cosmos --file traces.json
+runway check --policy runway.policy.yaml --source cosmos --file traces.json --scope team-platform
+```
+
+Example `runway.policy.yaml`:
+
+```yaml
+policy_version: 1
+unattributed:
+  default_scope: proj-unassigned
+  warn: true
+scopes:
+  - id: org
+    period: monthly
+    budget: 1000
+  - id: team-platform
+    parent: org
+    period: monthly
+    budget: 400
+  - id: proj-api
+    parent: team-platform
+    period: monthly
+    budget: 200
+  - id: proj-unassigned
+    parent: org
+    period: monthly
+    budget: 100
+rules:
+  - id: cosmos-api
+    scope: proj-api
+    source: cosmos
+    match:
+      service.name: api-gateway
+```
+
+- Each usage record matches the first rule whose `source` and `match`
+  attributes match, and maps to one leaf scope.
+- Child consumption rolls up to parent scopes. A parent `stop` overrides
+  child statuses.
+- Unattributed usage is reported separately in `unattributed_used`, optionally
+  routed to `unattributed.default_scope`, and can trigger a warning via
+  `unattributed.warn: true`.
+- `--scope ID` restricts output and exit code to one scope subtree.
+- `runway policy validate` checks schema version, dates, thresholds, duplicate
+  IDs, cycles, non-leaf rule targets, and shadowed rules that can never match.
+
 ## Anomalies
 
 ```sh
