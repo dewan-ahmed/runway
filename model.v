@@ -12,6 +12,10 @@ struct Options {
 	measure      string = 'credits'
 	policy       string
 	scope        string
+	anomalies    bool
+	lookback     int = 28
+	threshold    f64 = 3.5
+	suppressions string
 }
 
 struct UsageRecord {
