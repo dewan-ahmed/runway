@@ -75,6 +75,22 @@ fn main() {
 		run_policy_command(os.args[2..])
 		return
 	}
+	if os.args[1] == 'snapshot' {
+		options := parse_snapshot_options(os.args[2..]) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		snap := build_snapshot(options) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		encoded := write_snapshot_atomic(options.out, snap) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		println(encoded)
+		return
+	}
 	if os.args[1] != 'check' {
 		eprintln('runway: unknown command "${os.args[1]}"')
 		exit(3)
@@ -356,6 +372,9 @@ fn print_help() {
 	println('  runway anomalies --source devin|factory|cosmos --file PATH [--as-of DATE] [--lookback 28] [--threshold 3.5] [--suppressions PATH] [--top 5]')
 	println('  runway anomalies --input SOURCE:PATH [--input SOURCE:PATH ...] [--as-of DATE] [--lookback 28] [--threshold 3.5] [--suppressions PATH]')
 	println('  runway sessions --source cosmos --file PATH [--group-by session.id] [--session-cap N] [--top 10]')
+	println('  runway snapshot --out PATH --source devin|factory|cosmos --file PATH --budget NUMBER \\')
+	println('    --period-start YYYY-MM-DD --period-end YYYY-MM-DD [--ttl-minutes 60]')
+	println('  runway snapshot --out PATH --policy PATH --source devin|factory|cosmos --file PATH [--scope ID] [--ttl-minutes 60]')
 	println('')
 	println('Options:')
 	println('  --as-of YYYY-MM-DD      Forecast from this date (default: latest input date)')

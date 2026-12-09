@@ -280,6 +280,29 @@ total, sorted by spend. Spans without the attribute are grouped as
 Groups above `--session-cap` get `reason_code: "RUNAWAY_SESSION"` and the
 command exits `4`. With no cap set, it reports only and exits `0`.
 
+## Local snapshots and macOS menu-bar widget
+
+```sh
+runway snapshot --out ~/.config/runway/snapshot.json \
+  --source devin --file consumption.json --budget 100 \
+  --period-start 2026-11-01 --period-end 2026-11-30 --ttl-minutes 60
+```
+
+`runway snapshot` writes a versioned (`snapshot_version: 1`) JSON file
+atomically (temp file + rename) conforming to `schemas/snapshot.schema.json`.
+It supports both standard budget flags and `--policy PATH [--scope ID]`, and
+records `generated_at`, `expires_at`, `source_updated_at`, usage/remaining
+budget, forecast utilization, estimated exhaustion date, and accessible
+`status_label` (`OK`, `WARNING`, `STOP`).
+
+An optional, credential-free macOS 13+ menu-bar app lives in
+`macos/RunwayMenuBar/`. It reads only the local snapshot file (zero network
+calls or vendor keys), renders accessible status text and SF Symbols instead
+of relying on color alone, and explicitly flags stale, missing, or invalid
+snapshots. Use `scripts/refresh-snapshot.sh` with `cron` or `launchd` for
+scheduled local refreshes. The `runway` CLI remains fully usable without the
+macOS app.
+
 ## Official data references
 
 - [Devin daily consumption API](https://docs.devin.ai/api-reference/v3/consumption/organizations-consumption-daily)
