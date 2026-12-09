@@ -9,6 +9,29 @@ fn main() {
 		print_help()
 		return
 	}
+	if os.args[1] == 'sessions' {
+		options := parse_session_options(os.args[2..]) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		content := if options.file == '-' {
+			os.get_raw_lines_joined()
+		} else {
+			os.read_file(options.file) or {
+				eprintln('runway: ${err}')
+				exit(3)
+			}
+		}
+		report := attribute_sessions(content, options) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		println(json.encode(report))
+		if report.runaway > 0 {
+			exit(4)
+		}
+		return
+	}
 	if os.args[1] == 'anomalies' {
 		options := parse_anomaly_options(os.args[2..]) or {
 			eprintln('runway: ${err}')
@@ -48,6 +71,10 @@ fn main() {
 		}
 		return
 	}
+	if os.args[1] == 'policy' {
+		run_policy_command(os.args[2..])
+		return
+	}
 	if os.args[1] != 'check' {
 		eprintln('runway: unknown command "${os.args[1]}"')
 		exit(3)
@@ -55,6 +82,28 @@ fn main() {
 	options := parse_options(os.args[2..]) or {
 		eprintln('runway: ${err}')
 		exit(3)
+	}
+	if options.policy != '' {
+		policy := load_policy(options.policy) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		records, unit := load_records(options) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		report := evaluate_policy(records, options.source, unit, policy, options) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		println(json.encode(report))
+		match report.status {
+			'warning' { exit(1) }
+			'stop' { exit(2) }
+			else {}
+		}
+
+		return
 	}
 	series := load_usage(options) or {
 		eprintln('runway: ${err}')
@@ -72,6 +121,56 @@ fn main() {
 	}
 }
 
+fn run_policy_command(args []string) {
+	if args.len == 0 || args[0] != 'validate' {
+		eprintln('runway: policy requires subcommand "validate"')
+		exit(3)
+	}
+	path := parse_policy_validate_args(args[1..]) or {
+		eprintln('runway: ${err}')
+		exit(3)
+	}
+	policy := load_policy(path) or {
+		eprintln('runway: ${err}')
+		exit(3)
+	}
+	errs := validate_policy(policy)
+	result := PolicyValidationResult{
+		valid:          errs.len == 0
+		policy_version: policy.policy_version
+		scopes:         policy.scopes.len
+		rules:          policy.rules.len
+		errors:         errs
+	}
+	println(json.encode(result))
+	if !result.valid {
+		exit(3)
+	}
+}
+
+fn parse_policy_validate_args(args []string) !string {
+	if args.len == 1 && !args[0].starts_with('-') {
+		return args[0]
+	}
+	mut path := ''
+	mut index := 0
+	for index < args.len {
+		if index + 1 >= args.len {
+			return error('${args[index]} requires a value')
+		}
+		match args[index] {
+			'--policy', '--file', '-f' { path = args[index + 1] }
+			else { return error('unknown option "${args[index]}"') }
+		}
+
+		index += 2
+	}
+	if path == '' {
+		return error('policy validate requires --policy PATH')
+	}
+	return path
+}
+
 fn parse_options(args []string) !Options {
 	mut source := ''
 	mut file := ''
@@ -82,6 +181,8 @@ fn parse_options(args []string) !Options {
 	mut warn_at := 80.0
 	mut stop_at := 100.0
 	mut measure := 'credits'
+	mut policy := ''
+	mut scope := ''
 	mut index := 0
 	for index < args.len {
 		if index + 1 >= args.len {
@@ -98,12 +199,18 @@ fn parse_options(args []string) !Options {
 			'--warn-at' { warn_at = strconv.atof64(value)! }
 			'--stop-at' { stop_at = strconv.atof64(value)! }
 			'--measure' { measure = value }
+			'--policy' { policy = value }
+			'--scope' { scope = value }
 			else { return error('unknown option "${args[index]}"') }
 		}
 
 		index += 2
 	}
-	if source == '' || file == '' || period_start == '' || period_end == '' || budget == 0 {
+	if policy != '' {
+		if source == '' || file == '' {
+			return error('check --policy requires --source and --file')
+		}
+	} else if source == '' || file == '' || period_start == '' || period_end == '' || budget == 0 {
 		return error('check requires --source, --file, --budget, --period-start, and --period-end')
 	}
 	return Options{
@@ -116,6 +223,8 @@ fn parse_options(args []string) !Options {
 		warn_at:      warn_at
 		stop_at:      stop_at
 		measure:      measure
+		policy:       policy
+		scope:        scope
 	}
 }
 
@@ -125,12 +234,18 @@ fn print_help() {
 	println('Usage:')
 	println('  runway check --source devin|factory|cosmos --file PATH --budget NUMBER \\')
 	println('    --period-start YYYY-MM-DD --period-end YYYY-MM-DD [options]')
+	println('  runway check --policy PATH --source devin|factory|cosmos --file PATH [--scope ID] [options]')
+	println('  runway policy validate --policy PATH')
 	println('  runway export --format focus --source devin|factory|cosmos --file PATH \\')
 	println('    --rate-card PATH --out usage.csv [--manifest PATH] [--measure credits|cost]')
+	println('  runway anomalies --source devin|factory|cosmos --file PATH [--as-of DATE] [--lookback 28] [--threshold 3.5]')
+	println('  runway sessions --source cosmos --file PATH [--group-by session.id] [--session-cap N] [--top 10]')
 	println('')
 	println('Options:')
 	println('  --as-of YYYY-MM-DD      Forecast from this date (default: latest input date)')
 	println('  --warn-at PERCENT       Warning threshold (default: 80)')
 	println('  --stop-at PERCENT       Stop threshold (default: 100)')
 	println('  --measure credits|cost  Cosmos measure (default: credits)')
+	println('  --policy PATH           Evaluate hierarchical budget scopes from a policy file')
+	println('  --scope ID              Limit policy evaluation to one scope subtree')
 }

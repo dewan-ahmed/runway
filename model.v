@@ -10,6 +10,8 @@ struct Options {
 	warn_at      f64    = 80.0
 	stop_at      f64    = 100.0
 	measure      string = 'credits'
+	policy       string
+	scope        string
 }
 
 struct UsageRecord {

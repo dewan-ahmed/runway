@@ -176,6 +176,11 @@ fn parse_cosmos(content string, measure string) !UsageSeries {
 	}
 }
 
+fn load_records(options Options) !([]UsageRecord, string) {
+	content := read_input_content(options.file)!
+	return parse_records_for_source(options.source, content, options.measure)
+}
+
 fn read_input_content(file string) !string {
 	return if file == '-' {
 		os.get_raw_lines_joined()
