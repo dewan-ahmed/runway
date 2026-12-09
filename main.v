@@ -55,6 +55,22 @@ fn main() {
 		}
 		return
 	}
+	if os.args[1] == 'export' {
+		options := parse_export_options(os.args[2..]) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		manifest, csv_output := execute_focus_export(options) or {
+			eprintln('runway: ${err}')
+			exit(3)
+		}
+		if options.out == '-' {
+			print(csv_output)
+		} else {
+			println(json.encode(manifest))
+		}
+		return
+	}
 	if os.args[1] == 'policy' {
 		run_policy_command(os.args[2..])
 		return
@@ -220,6 +236,8 @@ fn print_help() {
 	println('    --period-start YYYY-MM-DD --period-end YYYY-MM-DD [options]')
 	println('  runway check --policy PATH --source devin|factory|cosmos --file PATH [--scope ID] [options]')
 	println('  runway policy validate --policy PATH')
+	println('  runway export --format focus --source devin|factory|cosmos --file PATH \\')
+	println('    --rate-card PATH --out usage.csv [--manifest PATH] [--measure credits|cost]')
 	println('  runway anomalies --source devin|factory|cosmos --file PATH [--as-of DATE] [--lookback 28] [--threshold 3.5]')
 	println('  runway sessions --source cosmos --file PATH [--group-by session.id] [--session-cap N] [--top 10]')
 	println('')

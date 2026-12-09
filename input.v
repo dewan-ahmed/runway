@@ -177,16 +177,24 @@ fn parse_cosmos(content string, measure string) !UsageSeries {
 }
 
 fn load_records(options Options) !([]UsageRecord, string) {
-	content := if options.file == '-' {
+	content := read_input_content(options.file)!
+	return parse_records_for_source(options.source, content, options.measure)
+}
+
+fn read_input_content(file string) !string {
+	return if file == '-' {
 		os.get_raw_lines_joined()
 	} else {
-		os.read_file(options.file)!
+		os.read_file(file)!
 	}
-	return match options.source {
+}
+
+fn parse_records_for_source(source string, content string, measure string) !([]UsageRecord, string) {
+	return match source {
 		'devin' { parse_devin_records(content)! }
 		'factory' { parse_factory_records(content)! }
-		'cosmos' { parse_cosmos_records(content, options.measure)! }
-		else { error('unsupported source "${options.source}"') }
+		'cosmos' { parse_cosmos_records(content, measure)! }
+		else { error('unsupported source "${source}"') }
 	}
 }
 
